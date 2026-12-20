@@ -1,0 +1,4 @@
+[flake8]
+# Wildcard imports are conventional in self-contained build123d models.
+per-file-ignores =
+    models/*: F403,F405,E501

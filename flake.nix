@@ -6,129 +6,137 @@
   description = "Python development environment";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   };
 
-  outputs = {nixpkgs, ...}: let
-    system = "x86_64-linux";
-  in {
-    devShells.${system} = let
-      pkgs = import nixpkgs {inherit system;};
-      python = pkgs.python311;
-      pythonPackages = python.pkgs;
-      # A set of system dependencies for Python modules.
-      # They act as build inputs and are used to configure
-      # LD_LIBRARY_PATH in the shell.
-      systemPackages = with pkgs; [
-        # Required by CQ-editor.
-        zlib
-        xorg.libxcb
+  outputs =
+    { nixpkgs, ... }:
+    let
+      system = "x86_64-linux";
+    in
+    {
+      devShells.${system} =
+        let
+          pkgs = import nixpkgs { inherit system; };
+          python = pkgs.python312;
+          pythonPackages = python.pkgs;
+          # A set of system dependencies for Python modules.
+          # They act as build inputs and are used to configure
+          # LD_LIBRARY_PATH in the shell.
+          systemPackages = with pkgs; [
+            # Required by CQ-editor.
+            zlib
+            libxcb
 
-        # Required when script is executed with python.
-        stdenv.cc.cc.lib
-        xorg.libX11
-        xorg.libXrender
-        expat
+            # Required when script is executed with python.
+            stdenv.cc.cc.lib
+            libx11
+            libxrender
+            expat
 
-        # Required in both situations.
-        libGL
+            # Required in both situations.
+            libGL
 
-        # May be required in the future.
-        #xorg.libXi
-        #glib
-        #kdePackages.qtbase
-        #libsForQt5.qt5.wrapQtAppsHook
-        #libsForQt5.qt5.qtwayland
-      ];
+            # May be required in the future.
+            #xorg.libXi
+            #glib
+            #kdePackages.qtbase
+            #libsForQt5.qt5.wrapQtAppsHook
+            #libsForQt5.qt5.qtwayland
+          ];
 
-      # fetch git pip dependencies so they aren't downloaded everytime on pip install
-      # it still requires internet but its at least faster
-      # bd_warehouse = pkgs.fetchgit {
-      #   url = "https://github.com/gumyr/bd_warehouse.git";
-      #   rev = "97112a02d9538d57740a005a7802dd149d797568";
-      #   sha256 = "sha256-gtkR610dCjOcWBnaohSJ7SD1Ki0k3hy4OIGHvsg/Zt4=";
-      #   deepClone = true;
-      # };
-      # cq_gears = pkgs.fetchgit {
-      #   url = "https://github.com/meadiode/cq_gears.git";
-      #   rev = "e73874cf17a25447a99b1e7c22a4d5af38560e9c";
-      #   sha256 = "sha256-DrIqMNxXx8Pokm3qjEZX43wSBJELM9Cu2iZIAlYf5EA=";
-      #   deepClone = true;
-      # };
-      pythonRequirements = pkgs.writeText "requirements.txt" ''
-        build123d == 0.10.0 # includes cadquery
-        ocp_vscode == 3.0.0 # https://github.com/bernhard-42/vscode-ocp-cad-viewer
-        # git+https://github.com/Ruudjhuu/gridfinity_build123d.git@8d3118902e98a5cb3f0b511a935d330c8465c7a0
-        # git+file://{bd_warehouse}
-        # git+file://{cq_gears}
-      '';
-    in {
-      default = pkgs.mkShell {
-        venvDir = ".venv";
+          # fetch git pip dependencies so they aren't downloaded everytime on pip install
+          # it still requires internet but its at least faster
+          # bd_warehouse = pkgs.fetchgit {
+          #   url = "https://github.com/gumyr/bd_warehouse.git";
+          #   rev = "97112a02d9538d57740a005a7802dd149d797568";
+          #   sha256 = "sha256-gtkR610dCjOcWBnaohSJ7SD1Ki0k3hy4OIGHvsg/Zt4=";
+          #   deepClone = true;
+          # };
+          # cq_gears = pkgs.fetchgit {
+          #   url = "https://github.com/meadiode/cq_gears.git";
+          #   rev = "e73874cf17a25447a99b1e7c22a4d5af38560e9c";
+          #   sha256 = "sha256-DrIqMNxXx8Pokm3qjEZX43wSBJELM9Cu2iZIAlYf5EA=";
+          #   deepClone = true;
+          # };
+          pythonRequirements = pkgs.writeText "requirements.txt" ''
+            build123d == 0.10.0 # includes cadquery
+            ocp_vscode == 3.0.0 # https://github.com/bernhard-42/vscode-ocp-cad-viewer
+            # git+https://github.com/Ruudjhuu/gridfinity_build123d.git@8d3118902e98a5cb3f0b511a935d330c8465c7a0
+            # git+file://{bd_warehouse}
+            # git+file://{cq_gears}
+          '';
+        in
+        {
+          default = pkgs.mkShell {
+            venvDir = ".venv";
 
-        buildInputs =
-          [
-            pkgs.ungoogled-chromium
+            packages = [
+              (pkgs.writeShellScriptBin "yacv-frontend" ''
+                exec chromium --app="https://yeicor-3d.github.io/yet-another-cad-viewer/"
+              '')
+              (pkgs.writeShellScriptBin "ocp_vscode" ''
+                set -eu
+                python -m ocp_vscode --theme 'dark' --reset_camera 'keep' &
+                server_pid=$!
+                cleanup() {
+                  kill "$server_pid" 2>/dev/null || true
+                }
+                trap cleanup EXIT INT TERM
 
-            # A Python interpreter including the 'venv' module is required to bootstrap the environment.
-            pythonPackages.python
-            # This execute some shell code to initialize a venv in $venvDir before dropping into the shell
-            pythonPackages.venvShellHook
+                sleep 3
+                chromium --app="http://127.0.0.1:3939/viewer" --enable-viewport --enable-features=WebContentsForceDark
+              '')
+            ];
 
-            # Add below dependencies that we would like to use from nixpkgs, which will add them to
-            #  PYTHONPATH and thus make them accessible from within the venv.
-            pythonPackages.numpy
+            buildInputs = [
+              pkgs.ungoogled-chromium
 
-            pythonPackages.pip
+              # A Python interpreter including the 'venv' module is required to bootstrap the environment.
+              pythonPackages.python
+              # This execute some shell code to initialize a venv in $venvDir before dropping into the shell
+              pythonPackages.venvShellHook
 
-            pkgs.nodejs_24 # For pyright
-            # pythonPackages.python-lsp-server
-            # pythonPackages.python-lsp-ruff
-            # pythonPackages.pylsp-mypy
-            # pythonPackages.pylsp-rope
-          ]
-          ++ systemPackages;
+              # Add below dependencies that we would like to use from nixpkgs, which will add them to
+              #  PYTHONPATH and thus make them accessible from within the venv.
+              pythonPackages.numpy
 
-        # Run this command, only after creating the virtual environment
-        postVenvCreation = ''
-          unset SOURCE_DATE_EPOCH
-        '';
+              pythonPackages.pip
 
-        # Now we can execute any commands within the virtual environment.
-        # This is optional and can be left out to run pip manually.
+              pkgs.nodejs_24 # For pyright
+              # pythonPackages.python-lsp-server
+              # pythonPackages.python-lsp-ruff
+              # pythonPackages.pylsp-mypy
+              # pythonPackages.pylsp-rope
+            ]
+            ++ systemPackages;
 
-        postShellHook = ''
-          unset SOURCE_DATE_EPOCH
+            # Run this command, only after creating the virtual environment
+            postVenvCreation = ''
+              unset SOURCE_DATE_EPOCH
+            '';
 
-          export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath systemPackages}
-          # https://discourse.nixos.org/t/python-qt-qpa-plugin-could-not-find-xcb/8862
-          #export QT_QPA_PLATFORM_PLUGIN_PATH="{pkgs.kdePackages.qtbase}/lib/qt-6/plugins/platforms"
-          #export QT_QPA_PLATFORM="minimal"
+            # Now we can execute any commands within the virtual environment.
+            # This is optional and can be left out to run pip manually.
 
-          alias yacv-frontend="${pkgs.writeShellScript "yacv-frontend" ''
-            P1=$!
-            chromium --app="https://yeicor-3d.github.io/yet-another-cad-viewer/"
-            kill $P1
-          ''} > /dev/null 2>&1 &"
+            postShellHook = ''
+              unset SOURCE_DATE_EPOCH
 
-          alias ocp_vscode="${pkgs.writeShellScript "ocp-vscode" ''
-            python -m ocp_vscode --theme 'dark' --reset_camera 'keep' &
-            sleep 3
-            P1=$!
-            chromium --app="http://0.0.0.0:3939/viewer" --enable-viewport --enable-features=WebContentsForceDark
-            kill $P1
-          ''} > /dev/null 2>&1 &"
+              export LD_LIBRARY_PATH=${pkgs.lib.makeLibraryPath systemPackages}
+              # https://discourse.nixos.org/t/python-qt-qpa-plugin-could-not-find-xcb/8862
+              #export QT_QPA_PLATFORM_PLUGIN_PATH="{pkgs.kdePackages.qtbase}/lib/qt-6/plugins/platforms"
+              #export QT_QPA_PLATFORM="minimal"
 
-          pip install -r ${pythonRequirements}
+              pip install -r ${pythonRequirements}
 
-          echo
-          echo 'Run "ocp_vscode" to open the "OCP CAD Viewer for VS Code (standalone)" to view CAD models.'
-          echo 'Run "python <file-with-build123d-cad-models>.py" to build and show the models.'
-          echo 'Run ":!python %" in NVIM to run the current file with python.'
-          echo 'Run "yacv-frontend" or go to "https://yeicor-3d.github.io/yet-another-cad-viewer" to open the "Yet Another CAD Viewer" interface to view CAD models.'
-          echo
-        '';
-      };
+              echo
+              echo 'Run "ocp_vscode" to open the "OCP CAD Viewer for VS Code (standalone)" to view CAD models.'
+              echo 'Run "python <file-with-build123d-cad-models>.py" to build and show the models.'
+              echo 'Run ":!python %" in NVIM to run the current file with python.'
+              echo 'Run "yacv-frontend" or go to "https://yeicor-3d.github.io/yet-another-cad-viewer" to open the "Yet Another CAD Viewer" interface to view CAD models.'
+              echo
+            '';
+          };
+        };
     };
-  };
 }
